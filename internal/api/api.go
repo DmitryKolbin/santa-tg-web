@@ -51,6 +51,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.Handle("POST /api/games/{id}/reset", s.json(s.resetGame))
 	mux.Handle("POST /api/games/{id}/finish", s.json(s.finishGame))
 	mux.Handle("POST /api/games/{id}/reopen", s.json(s.reopenGame))
+	mux.Handle("POST /api/games/{id}/leave", s.json(s.leaveGame))
+	mux.Handle("POST /api/games/{id}/owner", s.json(s.transferGame))
 	mux.Handle("GET /api/games/{id}/receiver", s.json(s.receiver))
 	mux.Handle("GET /api/games/{id}/announcements/latest", s.json(s.latestAnnouncement))
 	mux.Handle("GET /api/games/{id}/announcements", s.json(s.announcements))
@@ -68,6 +70,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.Handle("POST /api/threads/{thread}/messages", s.json(s.send))
 	mux.Handle("PUT /api/threads/{thread}/tracking", s.json(s.saveTracking))
 	mux.Handle("POST /api/threads/{thread}/received", s.json(s.setReceived))
+	mux.Handle("POST /api/threads/{thread}/reveal-request", s.json(s.requestReveal))
+	mux.Handle("POST /api/threads/{thread}/reveal", s.json(s.answerReveal))
 
 	mux.Handle("GET /api/files/{key}", s.authed(s.file))
 

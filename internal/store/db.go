@@ -50,7 +50,26 @@ func init() {
 		},
 		Down: func(ctx context.Context, db *bun.DB) error { return nil },
 	})
+	migrations.Add(migrate.Migration{
+		Name: "20261129000000",
+		Up: func(ctx context.Context, db *bun.DB) error {
+			return db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+				_, err := tx.ExecContext(ctx, revealSchema)
+				return err
+			})
+		},
+		Down: func(ctx context.Context, db *bun.DB) error { return nil },
+	})
 }
+
+// revealSchema adds revealing santas: per game on finish, or per thread when
+// the santa agrees.
+const revealSchema = `
+ALTER TABLE games ADD COLUMN reveal_pairs INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS reveals (
+ thread TEXT PRIMARY KEY REFERENCES assignments(thread),
+ state TEXT NOT NULL
+);`
 
 // drawRulesSchema adds sender→receiver pairs the draw must not assign.
 const drawRulesSchema = `
@@ -106,7 +125,7 @@ func ResetEmptyTarget(ctx context.Context, db *bun.DB) error {
 		return err
 	}
 	defer db.ExecContext(ctx, "PRAGMA foreign_keys = ON")
-	for _, table := range []string{"blocked_pairs", "message_reads", "deliveries", "messages", "assignments", "members", "games", "users", "bun_migration_locks", "bun_migrations"} {
+	for _, table := range []string{"reveals", "blocked_pairs", "message_reads", "deliveries", "messages", "assignments", "members", "games", "users", "bun_migration_locks", "bun_migrations"} {
 		if _, err := db.ExecContext(ctx, "DROP TABLE IF EXISTS "+table); err != nil {
 			return fmt.Errorf("drop %s: %w", table, err)
 		}

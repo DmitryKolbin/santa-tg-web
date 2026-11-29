@@ -45,7 +45,7 @@ type notification struct {
 
 type notifierFunc func(user int64, text string)
 
-func (f notifierFunc) Notify(user int64, text string) { f(user, text) }
+func (f notifierFunc) Notify(user int64, text string, _ ...santa.Button) { f(user, text) }
 
 type testServer struct {
 	handler   http.Handler

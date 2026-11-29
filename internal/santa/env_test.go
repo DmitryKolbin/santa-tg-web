@@ -26,12 +26,25 @@ type note struct {
 type recorder struct {
 	mu    sync.Mutex
 	notes []note
+	// buttons keeps the buttons of the latest notification per user.
+	buttons map[int64][]santa.Button
 }
 
-func (r *recorder) Notify(user int64, text string) {
+func (r *recorder) Notify(user int64, text string, buttons ...santa.Button) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.notes = append(r.notes, note{user, text})
+	if r.buttons == nil {
+		r.buttons = map[int64][]santa.Button{}
+	}
+	r.buttons[user] = buttons
+}
+
+// buttonsOf returns the buttons of the latest notification sent to user.
+func (r *recorder) buttonsOf(user int64) []santa.Button {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.buttons[user]
 }
 
 // take returns the notifications collected so far and forgets them.

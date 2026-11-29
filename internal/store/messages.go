@@ -6,18 +6,37 @@ func (s *Store) Thread(ctx context.Context, key string) (ThreadView, error) {
 	var t ThreadView
 	err := s.db.NewSelect().TableExpr("assignments AS a").
 		ColumnExpr("a.thread,a.game,g.name AS game_name,a.round,a.sender,a.receiver,g.round AS current_round,g.started").
-		Join("JOIN games AS g ON g.id=a.game").Where("a.thread=?", key).Scan(ctx, &t)
+		ColumnExpr("s.name AS sender_name,u.name AS receiver_name,COALESCE(rv.state,'') AS reveal").
+		Join("JOIN games AS g ON g.id=a.game").Join("JOIN users AS s ON s.id=a.sender").Join("JOIN users AS u ON u.id=a.receiver").
+		Join("LEFT JOIN reveals AS rv ON rv.thread=a.thread").Where("a.thread=?", key).Scan(ctx, &t)
 	return t, err
+}
+
+// RoundThreads lists the conversations of one draw round.
+func (s *Store) RoundThreads(ctx context.Context, game int64, round int) ([]ThreadView, error) {
+	var result []ThreadView
+	err := s.db.NewSelect().TableExpr("assignments AS a").
+		ColumnExpr("a.thread,a.game,a.round,a.sender,a.receiver,s.name AS sender_name,COALESCE(rv.state,'') AS reveal").
+		Join("JOIN users AS s ON s.id=a.sender").Join("LEFT JOIN reveals AS rv ON rv.thread=a.thread").
+		Where("a.game=? AND a.round=?", game, round).OrderExpr("a.thread").Scan(ctx, &result)
+	return result, err
+}
+
+func (s *Store) SaveReveal(ctx context.Context, thread, state string) error {
+	_, err := s.db.NewInsert().Model(&Reveal{Thread: thread, State: state}).
+		On("CONFLICT (thread) DO UPDATE").Set("state=EXCLUDED.state").Exec(ctx)
+	return err
 }
 
 // Threads lists every conversation of user in game, newest round first.
 func (s *Store) Threads(ctx context.Context, game, user int64) ([]ThreadView, error) {
 	var result []ThreadView
 	err := s.db.NewSelect().TableExpr("assignments AS a").
-		ColumnExpr("a.thread,a.game,a.round,a.sender,a.receiver,u.name AS receiver_name").
+		ColumnExpr("a.thread,a.game,a.round,a.sender,a.receiver,s.name AS sender_name,u.name AS receiver_name,COALESCE(rv.state,'') AS reveal").
 		ColumnExpr("COALESCE(d.tracking_number,'') AS tracking_number,COALESCE(d.received,0) AS received").
 		ColumnExpr("(SELECT count(*) FROM messages m WHERE m.thread=a.thread AND m.receiver=? AND m.id>COALESCE((SELECT message FROM message_reads r WHERE r.person=? AND r.game=a.game AND r.thread=a.thread),0)) AS unread_count", user, user).
-		Join("JOIN users AS u ON u.id=a.receiver").Join("LEFT JOIN deliveries AS d ON d.thread=a.thread").
+		Join("JOIN users AS u ON u.id=a.receiver").Join("JOIN users AS s ON s.id=a.sender").
+		Join("LEFT JOIN deliveries AS d ON d.thread=a.thread").Join("LEFT JOIN reveals AS rv ON rv.thread=a.thread").
 		Where("a.game=? AND (a.sender=? OR a.receiver=?)", game, user, user).
 		OrderExpr("a.round DESC,a.thread").Scan(ctx, &result)
 	return result, err

@@ -17,7 +17,10 @@ type Thread struct {
 	TrackingNumber  string `json:"tracking_number"`
 	Received        bool   `json:"received"`
 	UnreadCount     int    `json:"unread_count"`
-	ReadOnly        bool   `json:"read_only"`
+	// Reveal is "", "requested", "declined" or "revealed". On the santa side
+	// a revealed thread carries the santa's name in CounterpartName.
+	Reveal   string `json:"reveal"`
+	ReadOnly bool   `json:"read_only"`
 }
 
 type Message struct {
@@ -69,7 +72,10 @@ func (s *Service) Threads(ctx context.Context, actor Actor, gameID int64) ([]Thr
 	}
 	result := make([]Thread, 0, len(views))
 	for _, v := range views {
-		t := Thread{Key: v.Thread, GameName: g.Name, Round: v.Round, TrackingNumber: v.TrackingNumber, Received: v.Received, UnreadCount: v.UnreadCount, Side: "santa", ReadOnly: readOnly(g.Started, g.Round, v.Round)}
+		t := Thread{Key: v.Thread, GameName: g.Name, Round: v.Round, TrackingNumber: v.TrackingNumber, Received: v.Received, UnreadCount: v.UnreadCount, Side: "santa", Reveal: v.Reveal, ReadOnly: readOnly(g.Started, g.Round, v.Round)}
+		if v.Reveal == store.RevealDone {
+			t.CounterpartName = v.SenderName
+		}
 		if v.SenderID == actor.ID {
 			t.Side = "receiver"
 			t.CounterpartName = v.ReceiverName
@@ -125,7 +131,7 @@ func (s *Service) Send(ctx context.Context, actor Actor, key string, input SendM
 		if err != nil {
 			return err
 		}
-		if t != expected {
+		if t.Started != expected.Started || t.CurrentRound != expected.CurrentRound {
 			return conflict("Состояние диалога изменилось. Повторите отправку.")
 		}
 		receiver := t.ReceiverID

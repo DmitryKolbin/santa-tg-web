@@ -51,6 +51,7 @@ func run() error {
 		return err
 	}
 	svc := santa.New(store.NewStore(db), santa.Options{Uploads: cfg.Uploads, BotName: botName, Locations: cfg.Locations, Notifier: bot})
+	bot.Handle(svc)
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           api.New(svc, cfg.BotToken, cfg.AppURL),

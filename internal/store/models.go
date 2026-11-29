@@ -24,6 +24,7 @@ type Game struct {
 	AllowMutualPairs bool   `bun:"allow_mutual_pairs,notnull"`
 	Started          bool   `bun:"started,notnull"`
 	Finished         bool   `bun:"finished,notnull"`
+	RevealPairs      bool   `bun:"reveal_pairs,notnull"`
 	Round            int    `bun:"round,notnull"`
 }
 
@@ -75,6 +76,20 @@ type Delivery struct {
 	Received       bool   `bun:"received,notnull"`
 }
 
+// Reveal states of a thread. No row means the santa is still secret.
+const (
+	RevealRequested = "requested"
+	RevealDeclined  = "declined"
+	RevealDone      = "revealed"
+)
+
+// Reveal tracks whether the santa of a thread disclosed themselves to the receiver.
+type Reveal struct {
+	bun.BaseModel `bun:"table:reveals,alias:rv"`
+	Thread        string `bun:"thread,pk"`
+	State         string `bun:"state,notnull"`
+}
+
 // MessageRead stores the last read message per conversation. Announcements
 // use an empty Thread.
 type MessageRead struct {
@@ -102,7 +117,9 @@ type ThreadView struct {
 	ReceiverID     int64  `bun:"receiver"`
 	CurrentRound   int    `bun:"current_round"`
 	Started        bool   `bun:"started"`
+	SenderName     string `bun:"sender_name"`
 	ReceiverName   string `bun:"receiver_name"`
+	Reveal         string `bun:"reveal"`
 	TrackingNumber string `bun:"tracking_number"`
 	Received       bool   `bun:"received"`
 	UnreadCount    int    `bun:"unread_count"`

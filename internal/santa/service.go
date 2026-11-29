@@ -26,8 +26,15 @@ type Actor struct {
 	Name string
 }
 
+// Notifier delivers bot messages. Buttons are pressed in the bot and come
+// back to Service.Press with their Data.
 type Notifier interface {
-	Notify(user int64, text string)
+	Notify(user int64, text string, buttons ...Button)
+}
+
+type Button struct {
+	Text string
+	Data string
 }
 
 type ErrorKind int
@@ -80,13 +87,16 @@ func (s *Service) EnsureUser(ctx context.Context, actor Actor) error {
 func (s *Service) Locations() map[string]string { return s.locations }
 
 type notification struct {
-	user int64
-	text string
+	user    int64
+	text    string
+	buttons []Button
 }
 
 type notes []notification
 
-func (n *notes) add(user int64, text string) { *n = append(*n, notification{user: user, text: text}) }
+func (n *notes) add(user int64, text string, buttons ...Button) {
+	*n = append(*n, notification{user: user, text: text, buttons: buttons})
+}
 
 // write runs fn in a transaction and sends the collected notifications only
 // after it commits.
@@ -97,7 +107,7 @@ func (s *Service) write(ctx context.Context, fn func(tx *store.Store, n *notes) 
 	}
 	if s.notifier != nil {
 		for _, note := range n {
-			s.notifier.Notify(note.user, note.text)
+			s.notifier.Notify(note.user, note.text, note.buttons...)
 		}
 	}
 	return nil

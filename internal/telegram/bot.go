@@ -8,13 +8,22 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/DmitryKolbin/santa-tg-web/internal/santa"
 )
 
 type Bot struct {
 	token, appURL string
 	client        HTTPClient
 	queue         chan notification
+	presser       Presser
+}
+
+// Presser handles inline buttons attached to notifications.
+type Presser interface {
+	Press(ctx context.Context, actor santa.Actor, data string) string
 }
 
 type HTTPClient interface {
@@ -22,8 +31,9 @@ type HTTPClient interface {
 }
 
 type notification struct {
-	user int64
-	text string
+	user    int64
+	text    string
+	buttons []santa.Button
 }
 
 func NewBot(token, appURL string) *Bot {
@@ -81,15 +91,68 @@ func (b *Bot) Configure(ctx context.Context) (string, error) {
 
 // ponytail: notifications are best effort and queued in memory; use a durable
 // outbox if retries across restarts become a requirement.
-func (b *Bot) Notify(user int64, text string) {
+func (b *Bot) Notify(user int64, text string, buttons ...santa.Button) {
 	select {
-	case b.queue <- notification{user, text}:
+	case b.queue <- notification{user, text, buttons}:
 	default:
 		slog.Warn("notification queue full")
 	}
 }
+
+// Handle sets the receiver of button presses. Call it before Run.
+func (b *Bot) Handle(p Presser) { b.presser = p }
+
+// keyboard puts the buttons in one row above the button that opens the app.
+func (b *Bot) keyboard(buttons []santa.Button) map[string]any {
+	rows := [][]any{}
+	if len(buttons) > 0 {
+		row := []any{}
+		for _, button := range buttons {
+			row = append(row, map[string]any{"text": button.Text, "callback_data": button.Data})
+		}
+		rows = append(rows, row)
+	}
+	rows = append(rows, []any{map[string]any{"text": "Открыть Secret Santa", "web_app": map[string]string{"url": b.appURL}}})
+	return map[string]any{"inline_keyboard": rows}
+}
+
 func (b *Bot) send(ctx context.Context, n notification) error {
-	return b.call(ctx, "sendMessage", map[string]any{"chat_id": n.user, "text": n.text, "reply_markup": map[string]any{"inline_keyboard": [][]any{{map[string]any{"text": "Открыть Secret Santa", "web_app": map[string]string{"url": b.appURL}}}}}}, nil)
+	return b.call(ctx, "sendMessage", map[string]any{"chat_id": n.user, "text": n.text, "reply_markup": b.keyboard(n.buttons)}, nil)
+}
+
+type callbackQuery struct {
+	ID   string `json:"id"`
+	Data string `json:"data"`
+	From struct {
+		ID        int64  `json:"id"`
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+	} `json:"from"`
+	Message *struct {
+		ID   int64 `json:"message_id"`
+		Chat struct {
+			ID int64 `json:"id"`
+		} `json:"chat"`
+	} `json:"message"`
+}
+
+// press runs the button action, shows its result and removes the action
+// buttons so the message cannot be answered twice.
+func (b *Bot) press(ctx context.Context, q callbackQuery) {
+	text := "Кнопка устарела. Откройте приложение."
+	if b.presser != nil {
+		name := strings.TrimSpace(q.From.FirstName + " " + q.From.LastName)
+		text = b.presser.Press(ctx, santa.Actor{ID: q.From.ID, Name: name}, q.Data)
+	}
+	if err := b.call(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": q.ID, "text": text, "show_alert": true}, nil); err != nil {
+		slog.Warn("callback answer failed", "error", err)
+	}
+	if q.Message == nil {
+		return
+	}
+	if err := b.call(ctx, "editMessageReplyMarkup", map[string]any{"chat_id": q.Message.Chat.ID, "message_id": q.Message.ID, "reply_markup": b.keyboard(nil)}, nil); err != nil {
+		slog.Warn("callback keyboard update failed", "error", err)
+	}
 }
 func (b *Bot) Run(ctx context.Context) {
 	go func() {
@@ -120,8 +183,9 @@ func (b *Bot) Run(ctx context.Context) {
 					Type string `json:"type"`
 				} `json:"chat"`
 			} `json:"message"`
+			CallbackQuery *callbackQuery `json:"callback_query"`
 		}
-		err := b.call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 25, "allowed_updates": []string{"message"}}, &updates)
+		err := b.call(ctx, "getUpdates", map[string]any{"offset": offset, "timeout": 25, "allowed_updates": []string{"message", "callback_query"}}, &updates)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -136,6 +200,10 @@ func (b *Bot) Run(ctx context.Context) {
 		}
 		for _, update := range updates {
 			offset = update.ID + 1
+			if update.CallbackQuery != nil {
+				b.press(ctx, *update.CallbackQuery)
+				continue
+			}
 			if update.Message != nil && update.Message.Chat.Type == "private" {
 				b.Notify(update.Message.Chat.ID, "Анкета, игры и анонимная переписка теперь в приложении. Откройте Secret Santa кнопкой ниже.")
 			}

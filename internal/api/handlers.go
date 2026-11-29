@@ -265,3 +265,35 @@ func (s *Server) reopenGame(r *http.Request, actor santa.Actor) (any, error) {
 	}
 	return nil, s.svc.ReopenGame(r.Context(), actor, id)
 }
+
+func (s *Server) leaveGame(r *http.Request, actor santa.Actor) (any, error) {
+	id, err := gameID(r)
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.svc.LeaveGame(r.Context(), actor, id)
+}
+
+func (s *Server) transferGame(r *http.Request, actor santa.Actor) (any, error) {
+	id, err := gameID(r)
+	if err != nil {
+		return nil, err
+	}
+	var input santa.TransferGame
+	if err := decodeJSON(r, &input); err != nil {
+		return nil, err
+	}
+	return nil, s.svc.TransferGame(r.Context(), actor, id, input)
+}
+
+func (s *Server) requestReveal(r *http.Request, actor santa.Actor) (any, error) {
+	return s.svc.RequestReveal(r.Context(), actor, r.PathValue("thread"))
+}
+
+func (s *Server) answerReveal(r *http.Request, actor santa.Actor) (any, error) {
+	var input santa.RevealAnswer
+	if err := decodeJSON(r, &input); err != nil {
+		return nil, err
+	}
+	return s.svc.AnswerReveal(r.Context(), actor, r.PathValue("thread"), input)
+}

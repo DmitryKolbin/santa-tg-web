@@ -58,7 +58,7 @@ func (s *Service) SaveTracking(ctx context.Context, actor Actor, key string, inp
 		if delivery.TrackingNumber != "" {
 			verb = "изменил"
 		}
-		n.add(t.ReceiverID, fmt.Sprintf("Ваш Тайный Санта %s трек-номер подарка в игре «%s»: %s", verb, t.GameName, tracking))
+		n.add(t.ReceiverID, fmt.Sprintf("Ваш Тайный Санта %s трек-номер подарка в игре «%s»: %s", verb, t.GameName, tracking), receivedButton(t.Thread))
 		return nil
 	})
 	return result, err
