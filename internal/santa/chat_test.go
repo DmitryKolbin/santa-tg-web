@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/DmitryKolbin/santa-tg-web/internal/santa"
 	. "github.com/onsi/ginkgo/v2"
@@ -182,7 +183,9 @@ var _ = Describe("Chat", func() {
 
 			Expect(e.svc.Announce(ctx, owner, g.ID, santa.Announcement{Text: "Gifts by Friday"})).To(Succeed())
 			Expect(e.svc.Announce(ctx, owner, g.ID, santa.Announcement{Text: "Party at 7"})).To(Succeed())
-			Expect(e.rec.take()).To(HaveLen(4), "two announcements to two members")
+			notes := e.rec.take()
+			Expect(notes).To(HaveLen(4), "two announcements to two members")
+			Expect(notes[len(notes)-1].Text).To(HaveSuffix("»:\n\nParty at 7"), "the bot message carries the announcement")
 
 			summary, err = e.svc.LatestAnnouncement(ctx, giver, g.ID)
 			Expect(err).NotTo(HaveOccurred())
@@ -203,6 +206,18 @@ var _ = Describe("Chat", func() {
 
 			_, err = e.svc.Announcements(ctx, e.bare(50), g.ID, 0)
 			Expect(kindOf(err)).To(Equal(santa.Forbidden))
+		})
+
+		It("are cut to fit one Telegram message", func() {
+			long := strings.Repeat("🎄", santa.MaxText)
+			Expect(e.svc.Announce(ctx, owner, g.ID, santa.Announcement{Text: long})).To(Succeed())
+			for _, n := range e.rec.take() {
+				Expect(len(utf16.Encode([]rune(n.Text)))).To(BeNumerically("<=", 4096))
+				Expect(n.Text).To(HaveSuffix("🎄…"))
+			}
+			list, err := e.svc.Announcements(ctx, giver, g.ID, 0)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(list[0].Text).To(Equal(long), "the app keeps the whole text")
 		})
 
 		It("are not mixed into private threads", func() {

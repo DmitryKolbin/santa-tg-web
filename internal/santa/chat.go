@@ -2,6 +2,8 @@ package santa
 
 import (
 	"context"
+	"strings"
+	"unicode/utf16"
 
 	"github.com/DmitryKolbin/santa-tg-web/internal/store"
 )
@@ -189,6 +191,35 @@ func (s *Service) Announce(ctx context.Context, actor Actor, gameID int64, input
 		if err := tx.CreateMessage(ctx, &store.Message{GameID: g.ID, Round: g.Round, SenderID: actor.ID, Text: text}); err != nil {
 			return err
 		}
-		return notifyMembers(ctx, tx, n, g.ID, "Новое объявление в игре «"+g.Name+"».")
+		return notifyMembers(ctx, tx, n, g.ID, announcementText(g.Name, text))
 	})
+}
+
+// telegramLimit is the most UTF-16 code units a Telegram message can hold.
+const telegramLimit = 4096
+
+// announcementText puts the announcement itself into the bot message, so
+// members can read it without opening the app. Text that would not fit in
+// one Telegram message is cut and ends with an ellipsis.
+func announcementText(game, text string) string {
+	header := "📢 Объявление в игре «" + game + "»:\n\n"
+	budget := telegramLimit - len(utf16.Encode([]rune(header)))
+	if len(utf16.Encode([]rune(text))) <= budget {
+		return header + text
+	}
+	budget-- // the ellipsis
+	runes := []rune(text)
+	used, cut := 0, 0
+	for cut < len(runes) {
+		size := utf16.RuneLen(runes[cut])
+		if size < 1 {
+			size = 1
+		}
+		if used+size > budget {
+			break
+		}
+		used += size
+		cut++
+	}
+	return header + strings.TrimRight(string(runes[:cut]), " \n\t") + "…"
 }

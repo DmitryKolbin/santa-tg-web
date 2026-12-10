@@ -70,6 +70,13 @@ var _ = Describe("Profile", func() {
 		Expect(notes[0].User).NotTo(Equal(p1.ID))
 		Expect(notes[0].Text).To(ContainSubstring("«Winter»"))
 
+		Expect(e.svc.FinishGame(ctx, owner, g.ID)).To(Succeed())
+		e.rec.take()
+		_, err = e.svc.SaveProfile(ctx, p1, santa.SaveProfile{Address: "Archived st", Wishlist: "Gloves", Location: "a", Destinations: []string{"a"}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(e.rec.take()).To(BeEmpty(), "santas of an archived game were notified")
+		Expect(e.svc.ReopenGame(ctx, owner, g.ID)).To(Succeed())
+
 		Expect(e.svc.ResetGame(ctx, owner, g.ID)).To(Succeed())
 		e.rec.take()
 		_, err = e.svc.SaveProfile(ctx, p1, santa.SaveProfile{Address: "Elsewhere", Wishlist: "Gloves", Location: "a", Destinations: []string{"a"}})

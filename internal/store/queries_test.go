@@ -73,6 +73,12 @@ var _ = Describe("Queries", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(senders).To(Equal([]store.ActiveSender{{ID: 1, GameName: "Game"}}))
 
+			Expect(st.UpdateGame(ctx, &store.Game{ID: g.ID, Finished: true}, "finished")).To(Succeed())
+			senders, err = st.ActiveSenders(ctx, 2)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(senders).To(BeEmpty(), "archived game")
+			Expect(st.UpdateGame(ctx, &store.Game{ID: g.ID, Finished: false}, "finished")).To(Succeed())
+
 			Expect(st.UpdateGame(ctx, &store.Game{ID: g.ID, Started: true, Round: 2}, "started", "round")).To(Succeed())
 			senders, err = st.ActiveSenders(ctx, 2)
 			Expect(err).NotTo(HaveOccurred())
