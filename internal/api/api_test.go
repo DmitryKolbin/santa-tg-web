@@ -255,6 +255,7 @@ func testMiniAppFlow(t FullGinkgoTInterface) {
 	Expect(res.Code).To(Equal(200))
 	Expect(res.Body.String()).To(Equal("hello gift"))
 	Expect(res.Header().Get("Content-Disposition")).To(HavePrefix("attachment"))
+	testDownloadLink(t, h, receiver, filePath)
 	// Updating a profile must not remove membership or assignments.
 	decodeResponse[any](t, requestJSON(h, 1, "PUT", "/me", map[string]any{"address": "New address", "wishlist": "New wishlist", "location": "a", "destinations": []string{"a"}}), 200)
 	current := decodeResponse[game](t, requestJSON(h, 1, "GET", path, nil), 200)
@@ -277,6 +278,40 @@ func testMiniAppFlow(t FullGinkgoTInterface) {
 	res = requestJSON(s2.Handler(), receiver, "GET", filePath, nil)
 	Expect(res.Code).To(Equal(200))
 	Expect(res.Body.String()).To(Equal("hello gift"), "file lost on restart")
+}
+
+func testDownloadLink(t FullGinkgoTInterface, h http.Handler, reader int64, filePath string) {
+	decodeResponse[any](t, requestJSON(h, 7, "GET", filePath+"/link", nil), 403)
+	link := decodeResponse[map[string]string](t, requestJSON(h, reader, "GET", filePath+"/link", nil), 200)["path"]
+	// Telegram fetches the link without the Authorization header.
+	get := func(path string) *httptest.ResponseRecorder {
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, httptest.NewRequest("GET", "http://test"+path, nil))
+		return res
+	}
+	res := get(link)
+	Expect(res.Code).To(Equal(200), res.Body.String())
+	Expect(res.Body.String()).To(Equal("hello gift"))
+	Expect(res.Header().Get("Content-Disposition")).To(Equal("attachment; filename=gift.txt"))
+	Expect(res.Header().Get("Access-Control-Allow-Origin")).To(Equal("https://web.telegram.org"))
+
+	parsed, err := url.Parse(link)
+	Expect(err).NotTo(HaveOccurred())
+	sign := func(key, expires string) string {
+		mac := hmac.New(sha256.New, []byte(testToken))
+		mac.Write([]byte("file-download\n" + key + "\n" + expires))
+		return "/api/download/" + key + "?expires=" + expires + "&signature=" + hex.EncodeToString(mac.Sum(nil))
+	}
+	key := strings.TrimPrefix(parsed.Path, "/api/download/")
+	past := strconv.FormatInt(time.Now().Add(-time.Minute).Unix(), 10)
+	for _, path := range []string{
+		parsed.Path,
+		strings.Replace(link, "expires=", "expires=9", 1),
+		strings.Replace(link, key, "other", 1),
+		sign(key, past),
+	} {
+		Expect(get(path).Code).To(Equal(403), path)
+	}
 }
 
 func testReadinessExplainsShippingDeadEnds(t FullGinkgoTInterface) {

@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,6 +73,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.Handle("POST /api/threads/{thread}/reveal", s.json(s.answerReveal))
 
 	mux.Handle("GET /api/files/{key}", s.authed(s.file))
+	mux.Handle("GET /api/files/{key}/link", s.json(s.fileLink))
+	mux.HandleFunc("GET /api/download/{key}", s.download)
 
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "Not found", http.StatusNotFound) })
@@ -237,26 +238,4 @@ func cursor(r *http.Request) (int64, error) {
 		return 0, badRequest("Некорректный курсор")
 	}
 	return value, nil
-}
-
-func (s *Server) file(w http.ResponseWriter, r *http.Request, actor santa.Actor) {
-	file, err := s.svc.File(r.Context(), actor, r.PathValue("key"))
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	f, err := os.Open(file.Path)
-	if err != nil {
-		writeError(w, httpError{http.StatusNotFound, "Файл недоступен"})
-		return
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", file.MIME)
-	w.Header().Set("Content-Disposition", `attachment; filename="attachment"`)
-	http.ServeContent(w, r, file.Name, info.ModTime(), f)
 }

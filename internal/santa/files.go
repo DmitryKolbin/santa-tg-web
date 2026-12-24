@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/DmitryKolbin/santa-tg-web/internal/store"
 )
 
 type Upload struct {
@@ -40,11 +42,25 @@ func (s *Service) File(ctx context.Context, actor Actor, key string) (Download, 
 	if actor.ID != f.Sender && actor.ID != f.Receiver {
 		return Download{}, forbidden()
 	}
+	return s.newDownload(f), nil
+}
+
+// LinkedFile returns an attachment without an access check: the caller must
+// have verified a link issued to someone allowed to read it.
+func (s *Service) LinkedFile(ctx context.Context, key string) (Download, error) {
+	f, err := s.store.File(ctx, key)
+	if err != nil {
+		return Download{}, err
+	}
+	return s.newDownload(f), nil
+}
+
+func (s *Service) newDownload(f store.File) Download {
 	file := Download{Name: f.Name, MIME: f.Type, Path: filepath.Join(s.uploads, f.Key)}
 	if _, _, err := mime.ParseMediaType(file.MIME); err != nil {
 		file.MIME = "application/octet-stream"
 	}
-	return file, nil
+	return file
 }
 
 // stageMessage validates a message and writes its attachment to disk before
